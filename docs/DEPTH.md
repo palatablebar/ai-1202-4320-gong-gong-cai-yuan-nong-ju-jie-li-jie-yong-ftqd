@@ -13,6 +13,7 @@
 | M5 | 业务裁决 | 把候选裁决为可接受或排除，记录业务依据和必要的数值。 | `src/toolturn/handoff_solver/service.py`、`src/toolturn/handoff_solver/solver_rules.py` | `tests/test_policy.py` |
 | M6 | 线上事件 | 把停用、授权、观测和预约事件绑定在对象修订与生效时刻上。 | `src/toolturn/checkout_events/service.py`、`src/toolturn/checkout_events/fold.py` | `tests/test_events.py` |
 | M7 | 响应记录 | 记载查询序号与裁决，产生可对账的结果及操作证据。 | `src/toolturn/handoff_plan/service.py`、`src/toolturn/handoff_plan/present.py` | `tests/test_receipt.py` |
+| M8 | 续翻接力 | 沿 `follows` 链汇总已出示农具，实时换榜下去重、召回撤下与翻页进度。 | `src/toolturn/handoff_plan/relay.py`、`src/toolturn/handoff_plan/present.py` | `tests/test_relay.py`、`tests/test_relay_chain.py` |
 
 ## 运行约束与回归验证
 
@@ -28,5 +29,9 @@
 | TRAP-50 | 两条召回路径分数级差过大 | 采用秩融合，缩放后排序一致 | `src/toolturn/lending_queue/postings.py` | `tests/test_recall.py::TestRecall::test_rank_fusion_is_invariant_under_channel_scaling` |
 | TRAP-53 | 同批次其余请求有不同长度 | 按请求独立构造和裁决候选 | `src/toolturn/handoff_plan/service.py` | `tests/test_receipt.py::TestReceipt::test_mixed_batch_matches_single_request` |
 | TRAP-54 | 词典更新时旧检索条目被复用 | 联动更新各阶段版本与输入指纹 | `src/toolturn/rotation_editions/service.py` | `tests/test_receipt.py::TestReceipt::test_revision_invalidates_every_stage_and_returns_from_new_process` |
+| TRAP-61 | 续翻时已出示农具再次出现 | 沿 follows 链累计已出示键并在出单前去重 | `src/toolturn/handoff_plan/relay.py` | `tests/test_relay.py::TestRelayPagination::test_follow_pages_cover_each_offer_exactly_once` |
+| TRAP-62 | 实时换榜把备选挪到前页造成漏翻 | 不冻结榜单，重新召回后按已出示集合跳过 | `src/toolturn/handoff_plan/present.py` | `tests/test_relay.py::TestRelayPagination::test_newly_listed_compliant_tool_enters_later_page_without_duplicates` |
+| TRAP-63 | 报修撤回或时段占满后旧备选仍被续翻 | 实时信号在召回与裁决阶段立即剔除 | `src/toolturn/lending_queue/contracts.py` | `tests/test_relay.py::TestRelayPagination::test_withdrawn_or_occupied_alternatives_drop_immediately` |
+| TRAP-64 | 伪造的 follows 环或超长链拖垮查询 | 身份隔离、自引用/环路检测与深度上限 | `src/toolturn/handoff_plan/relay.py` | `tests/test_relay_chain.py::TestRelayWalk::test_cycle_is_detected` |
 
 变动的完整示例在 `sample_data/tool-register.json`。依次执行登记、发布、正常查询、线上事件、退化查询、增量发布及回滚，由 `demo` 在独立台账重放。

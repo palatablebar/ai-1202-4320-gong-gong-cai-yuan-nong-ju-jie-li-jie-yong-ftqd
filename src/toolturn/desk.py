@@ -58,11 +58,12 @@ class Desk:
                     raise Problem('CONVERSATION_REQUIRES_IDENTITY',status=401)
                 original, mark = results.guard(journal,role_key,scenario.request,message)
                 thread = results.previous(journal,role_key,scenario.follows)
+                seen, _hops = results.relay_chain(journal,role_key,scenario.follows,scenario.request)
                 requested = language.prepare(scenario,edition,thread)
                 market = signals.snapshot(journal,edition,scenario.at)
                 listing = finder.retrieve(requested,edition,scenario,market)
                 vetted = review.decide(listing,market,scenario,requested)
-                response.append(results.issue(journal,original,role_key,mark,scenario,requested,listing,vetted))
+                response.append(results.issue(journal,original,role_key,mark,scenario,requested,listing,vetted,seen))
             return {'edition':edition.number,'decisions':response}
 
     def bootstrap(self, plan):

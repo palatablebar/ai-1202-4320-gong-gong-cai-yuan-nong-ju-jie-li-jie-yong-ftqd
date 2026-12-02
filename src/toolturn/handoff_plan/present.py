@@ -2,11 +2,12 @@ from collections import Counter
 
 
 class Disposition:
-    def __init__(self, frame, query, retrieved, decided):
+    def __init__(self, frame, query, retrieved, decided, seen=frozenset()):
         self.route_size = frame.size
         self.visits = []
         self.denials = Counter()
         self.bag = set()
+        self.seen = frozenset(seen)
         self.query_terms = frozenset(query.positive)
         self.edition = decided.edition
         self.routes = dict(retrieved.route_counts)
@@ -17,13 +18,24 @@ class Disposition:
             self.denials[blocked.reason] += 1
         if self.approved+sum(self.denials.values()) != self.total:
             raise RuntimeError('disposition count changed during publication')
-        for position,item in enumerate(decided.allowed[:self.route_size],1):
+        # 续翻只在当前仍可出具的备选里推进：前面页已出示过的键一律跳过，
+        # 被实时撤下（报修/占满）的候选已不在 allowed 中，二者一起保证无重无漏。
+        remaining = tuple(item for item in decided.allowed
+                          if item.hit.row['key'] not in self.seen)
+        self.repeated = self.approved - len(remaining)
+        for position,item in enumerate(remaining[:self.route_size],1):
             entity = item.hit.row
             self.bag.update(item.hit.overlap)
             self.visits.append({'rank':position,'key':entity['key'],'label':entity['label'],
                                 'details':dict(item.details),'revision':entity['revision'],
                                 'group':entity['group'],'reason':item.reason,'score':round(item.value,6),
                                 'sources':list(item.hit.routes),'matched':list(item.hit.overlap),'until':entity['closes']})
+        self.has_more = len(remaining) > len(self.visits)
+
+    def continuation(self):
+        return {'follows': None, 'shown': sorted(self.seen | {row['key'] for row in self.visits}),
+                'page_size': self.route_size, 'has_more': self.has_more,
+                'skipped_already_shown': self.repeated}
 
     def metrics(self):
         ratio = len(self.bag & self.query_terms)/len(self.query_terms) if self.query_terms else 0.0
@@ -31,9 +43,9 @@ class Disposition:
                 'indexed':self.population,'withheld':sum(self.denials.values()),'rendered':len(self.visits)}
 
 
-def compile_result(frame, query, retrieved, decided):
-    checklist = Disposition(frame, query, retrieved, decided)
-    return checklist.visits, checklist.denials, checklist.metrics()
+def compile_result(frame, query, retrieved, decided, seen=frozenset()):
+    checklist = Disposition(frame, query, retrieved, decided, seen)
+    return checklist.visits, checklist.denials, checklist.metrics(), checklist.continuation()
 
 
 from collections import Counter
@@ -43,17 +55,20 @@ from .contracts import Receipt
 from ..primitives import Problem
 
 
-def render(frame, terms, retrieval, policy):
+def render(frame, terms, retrieval, policy, seen=frozenset()):
     if terms.edition != policy.edition or retrieval.edition != terms.edition:
         raise Problem('RECEIPT_VERSION_MISMATCH', status=409)
-    entries, reasons, metrics = compile_result(frame, terms, retrieval, policy)
+    entries, reasons, metrics, continuation = compile_result(frame, terms, retrieval, policy, seen)
+    # 本单的续翻前驱（首张为自身请求号），relay 沿它回溯整条链上的已出示集合。
+    continuation['follows'] = frame.follows or frame.request
     receipt = {'status':'matched' if entries else 'insufficient_evidence', 'operation':'pair-borrow',
                'rows':entries, 'metrics':metrics, 'filters':dict(sorted(reasons.items())),
                'query':{'effective':terms.changed,'follows_context':terms.carried,
                         'changes':[asdict(span) for span in terms.rewrites]},
                'business_checks':policy.review,'retrieval_paths':retrieval.route_counts, 'versions':{'terms':terms.edition,'index':retrieval.edition,
                    'policy':policy.edition,'receipt':policy.edition},
-               'business_result':operational_view(entries,reasons,terms), 'return_schedule': return_schedule(entries,metrics)}
+               'business_result':operational_view(entries,reasons,terms), 'return_schedule': return_schedule(entries,metrics),
+               'continuation': continuation}
     return Receipt(policy.edition, terms.stamp, policy.signal_head, frame.request, receipt)
 
 

@@ -1,6 +1,7 @@
 from collections import Counter
 
 from .present import render
+from .relay import walk as walk_relay
 from ..primitives import Problem, decode, fingerprint, stable
 
 
@@ -23,8 +24,13 @@ def guard(connection, owner, request, message):
     return receipt,digest
 
 
-def issue(connection, original, owner, stamp, frame, terms, retrieval, policy):
-    view = render(frame,terms,retrieval,policy)
+def relay_chain(connection, owner, follows, current_request=None):
+    """沿 follows 汇总本身份续翻链上已出示过的全部农具键。"""
+    return walk_relay(connection, owner, follows, stored, current_request)
+
+
+def issue(connection, original, owner, stamp, frame, terms, retrieval, policy, seen=frozenset()):
+    view = render(frame,terms,retrieval,policy,seen)
     result = view.summary()
     compact = stable(result)
     lookup = {'edition':view.edition,'signal':view.signal_head,'question':terms.original,'response':compact,
